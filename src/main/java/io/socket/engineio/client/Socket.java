@@ -14,6 +14,7 @@ import io.socket.emitter.Emitter;
 import io.socket.engineio.client.transports.Polling;
 import io.socket.engineio.client.transports.PollingXHR;
 import io.socket.engineio.client.transports.WebSocket;
+import io.socket.engineio.client.transports.WebTransport;
 import io.socket.engineio.parser.Packet;
 import io.socket.engineio.parser.Parser;
 import io.socket.parseqs.ParseQS;
@@ -198,7 +199,7 @@ public class Socket extends Emitter {
         this.timestampParam = opts.timestampParam != null ? opts.timestampParam : "t";
         this.timestampRequests = opts.timestampRequests;
         this.transports = new ArrayList<String>(Arrays.asList(opts.transports != null ?
-                opts.transports : new String[]{Polling.NAME, WebSocket.NAME}));
+                opts.transports : new String[]{Polling.NAME, WebSocket.NAME, WebTransport.NAME}));
         this.transportOptions = opts.transportOptions != null ?
                 opts.transportOptions : new HashMap<String, Transport.Options>();
         this.policyPort = opts.policyPort != 0 ? opts.policyPort : 843;
@@ -300,8 +301,10 @@ public class Socket extends Emitter {
             transport = new WebSocket(opts);
         } else if (Polling.NAME.equals(name)) {
             transport = new PollingXHR(opts);
+        } else if (WebTransport.NAME.equals(name)) {
+            transport = new WebTransport(opts);
         } else {
-            throw new RuntimeException();
+            throw new RuntimeException("Unknown transport: " + name);
         }
 
         this.emit(EVENT_TRANSPORT, transport);
