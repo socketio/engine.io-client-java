@@ -250,12 +250,13 @@ public class Socket extends Emitter {
     
     private void tryNextTransport(int transportIndex) {
         if (transportIndex >= this.transports.size()) {
-            // No more transports to try
+            // No more transports to try - set state to CLOSED and emit error
+            this.readyState = ReadyState.CLOSED;
             final Socket self = this;
             EventThread.nextTick(new Runnable() {
                 @Override
                 public void run() {
-                    self.emit("all_transports_failed", new EngineIOException("All transports failed"));
+                    self.emit(Socket.EVENT_ERROR, new EngineIOException("No transports available"));
                 }
             });
             return;
