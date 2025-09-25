@@ -201,6 +201,7 @@ public class PollingXHR extends Polling {
             requestCall.enqueue(new Callback() {
                 @Override
                 public void onFailure(Call call, IOException e) {
+                    logger.severe("PollingXHR: HTTP request failed: " + e.getMessage());
                     self.onError(e);
                 }
 
@@ -213,6 +214,7 @@ public class PollingXHR extends Polling {
                         if (response.isSuccessful()) {
                             self.onLoad();
                         } else {
+                            logger.severe("PollingXHR: HTTP response failed: " + response.code() + " " + response.message());
                             self.onError(new IOException(Integer.toString(response.code())));
                         }
                     } finally {
@@ -247,8 +249,10 @@ public class PollingXHR extends Polling {
             ResponseBody body = response.body();
 
             try {
-                this.onData(body.string());
+                String responseData = body.string();
+                this.onData(responseData);
             } catch (IOException e) {
+                logger.severe("PollingXHR: Error reading response body: " + e.getMessage());
                 this.onError(e);
             }
         }

@@ -3,6 +3,7 @@ package io.socket.engineio.client;
 
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Logger;
 
 import io.socket.emitter.Emitter;
 import io.socket.engineio.parser.Packet;
@@ -12,6 +13,8 @@ import okhttp3.Call;
 import okhttp3.WebSocket;
 
 public abstract class Transport extends Emitter {
+
+    private static final Logger logger = Logger.getLogger(Transport.class.getName());
 
     protected enum ReadyState {
         OPENING, OPEN, CLOSED, PAUSED;
