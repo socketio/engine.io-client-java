@@ -14,6 +14,7 @@ import io.socket.emitter.Emitter;
 import io.socket.engineio.client.transports.Polling;
 import io.socket.engineio.client.transports.PollingXHR;
 import io.socket.engineio.client.transports.WebSocket;
+import io.socket.engineio.client.transports.WebTransport;
 import io.socket.engineio.parser.Packet;
 import io.socket.engineio.parser.Parser;
 import io.socket.parseqs.ParseQS;
@@ -199,6 +200,7 @@ public class Socket extends Emitter {
         this.timestampRequests = opts.timestampRequests;
         this.transports = new ArrayList<String>(Arrays.asList(opts.transports != null ?
                 opts.transports : new String[]{Polling.NAME, WebSocket.NAME}));
+        
         this.transportOptions = opts.transportOptions != null ?
                 opts.transportOptions : new HashMap<String, Transport.Options>();
         this.policyPort = opts.policyPort != 0 ? opts.policyPort : 843;
@@ -240,29 +242,66 @@ public class Socket extends Emitter {
         EventThread.exec(new Runnable() {
             @Override
             public void run() {
-                String transportName;
-                if (Socket.this.rememberUpgrade && Socket.priorWebsocketSuccess && Socket.this.transports.contains(WebSocket.NAME)) {
-                    transportName = WebSocket.NAME;
-                } else if (0 == Socket.this.transports.size()) {
-                    // Emit error on next tick so it can be listened to
-                    final Socket self = Socket.this;
-                    EventThread.nextTick(new Runnable() {
-                        @Override
-                        public void run() {
-                            self.emit(Socket.EVENT_ERROR, new EngineIOException("No transports available"));
-                        }
-                    });
-                    return;
-                } else {
-                    transportName = Socket.this.transports.get(0);
-                }
-                Socket.this.readyState = ReadyState.OPENING;
-                Transport transport = Socket.this.createTransport(transportName);
-                Socket.this.setTransport(transport);
-                transport.open();
+                Socket.this.tryNextTransport(0);
             }
         });
         return this;
+    }
+    
+    private void tryNextTransport(int transportIndex) {
+        if (transportIndex >= this.transports.size()) {
+            // No more transports to try - set state to CLOSED and emit error
+            this.readyState = ReadyState.CLOSED;
+            final Socket self = this;
+            EventThread.nextTick(new Runnable() {
+                @Override
+                public void run() {
+                    self.emit(Socket.EVENT_ERROR, new EngineIOException("No transports available"));
+                }
+            });
+            return;
+        }
+        
+        String transportName;
+        if (Socket.this.rememberUpgrade && Socket.priorWebsocketSuccess && Socket.this.transports.contains(WebSocket.NAME)) {
+            transportName = WebSocket.NAME;
+        } else {
+            transportName = Socket.this.transports.get(transportIndex);
+        }
+        
+        
+        Socket.this.readyState = ReadyState.OPENING;
+        Transport transport = Socket.this.createTransport(transportName);
+        
+        
+        // Add error listener to try next transport on failure
+        transport.on(Transport.EVENT_ERROR, new Listener() {
+            @Override
+            public void call(Object... args) {
+                // Clean up current transport
+                transport.close();
+                // Don't reset socket state to CLOSED - let next transport attempt to open
+                // Socket.this.readyState = ReadyState.CLOSED;
+                // Immediately try next transport for fast fallback (like JavaScript client)
+                EventThread.exec(new Runnable() {
+                    @Override
+                    public void run() {
+                        // Try next transport immediately
+                        Socket.this.tryNextTransport(transportIndex + 1);
+                    }
+                });
+            }
+        });
+        
+        // Add open listener to see if transport opens successfully
+        transport.on(Transport.EVENT_OPEN, new Listener() {
+            @Override
+            public void call(Object... args) {
+            }
+        });
+        
+        Socket.this.setTransport(transport);
+        transport.open();
     }
 
     private Transport createTransport(String name) {
@@ -300,8 +339,10 @@ public class Socket extends Emitter {
             transport = new WebSocket(opts);
         } else if (Polling.NAME.equals(name)) {
             transport = new PollingXHR(opts);
+        } else if (WebTransport.NAME.equals(name)) {
+            transport = new WebTransport(opts);
         } else {
-            throw new RuntimeException();
+            throw new RuntimeException("Unknown transport: " + name);
         }
 
         this.emit(EVENT_TRANSPORT, transport);
@@ -337,12 +378,26 @@ public class Socket extends Emitter {
         }).on(Transport.EVENT_ERROR, new Listener() {
             @Override
             public void call(Object... args) {
-                self.onError(args.length > 0 ? (Exception) args[0] : null);
+                // Only handle error if this transport is still the current transport
+                if (self.transport == transport) {
+                    self.onError(args.length > 0 ? (Exception) args[0] : null);
+                } else {
+                    if (logger.isLoggable(Level.FINE)) {
+                        logger.fine("Ignoring error event from old transport " + transport.name);
+                    }
+                }
             }
         }).on(Transport.EVENT_CLOSE, new Listener() {
             @Override
             public void call(Object... args) {
-                self.onClose("transport close");
+                // Only close the socket if this transport is still the current transport
+                if (self.transport == transport) {
+                    self.onClose("transport close");
+                } else {
+                    if (logger.isLoggable(Level.FINE)) {
+                        logger.fine("Ignoring close event from old transport " + transport.name);
+                    }
+                }
             }
         });
     }
