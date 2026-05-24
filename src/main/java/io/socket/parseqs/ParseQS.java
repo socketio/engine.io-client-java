@@ -21,7 +21,7 @@ public class ParseQS {
     }
 
     public static Map<String, String> decode(String qs) {
-        Map<String, String> qry = new HashMap<String, String>();
+        Map<String, String> qry = new LinkedHashMap<String, String>();
         String[] pairs = qs.split("&");
         for (String _pair : pairs) {
             String[] pair = _pair.split("=");
